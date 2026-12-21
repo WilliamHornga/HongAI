@@ -1,6 +1,7 @@
 import numpy as np
 import time
 import matplotlib as plt
+import json
 
 class HongAI():
     def __init__(self):
@@ -28,18 +29,30 @@ class HongAI():
     def initNetwork(self, pretrained_weigts=None):
 
         if pretrained_weigts:
-            # Add pretrained weights to the network
-            pass
+            with open(pretrained_weigts, 'r', encoding="utf-8") as file:
+                pretrained_weights = json.load(file)
+                print(pretrained_weights)
 
-        # Adding random init weights and biases to all layers except last one
-        for i in range(len(self.layers)-1):
-            # Initialize weights and gradients
-            self.layers[i].weights = np.random.rand(self.layers[i+1].size, self.layers[i].size)
-            self.layers[i].dL_dW = np.zeros([self.layers[i+1].size, self.layers[i].size])
+                print('len', len(self.layers))
+                for i in range(len(self.layers[:-1])):
+                    self.layers[i].weights = np.array(pretrained_weights['layer']['weights'][i])
+                    self.layers[i].bias = np.array(pretrained_weights['layer']['bias'][i])
+                    print(i)
 
-            # Initialize bias and gradients
-            self.layers[i].bias = np.random.rand(self.layers[i+1].size, 1)
-            self.layers[i].dL_db = np.zeros([self.layers[i+1].size, 1])
+                self.scaling = pretrained_weights['scaling']
+
+
+                print(self.layers[1].weights)
+        else:
+            # Adding random init weights and biases to all layers except last one
+            for i in range(len(self.layers)-1):
+                # Initialize weights and gradients
+                self.layers[i].weights = np.random.rand(self.layers[i+1].size, self.layers[i].size)
+                self.layers[i].dL_dW = np.zeros([self.layers[i+1].size, self.layers[i].size])
+
+                # Initialize bias and gradients
+                self.layers[i].bias = np.random.rand(self.layers[i+1].size, 1)
+                self.layers[i].dL_db = np.zeros([self.layers[i+1].size, 1])
 
 
     def supervisedTraining(self, dataset, epochs, scaling=1):
@@ -70,10 +83,23 @@ class HongAI():
             for layer in self.layers:
                 layer.resetGradient()
 
-    def saveWeights(self):
+    def saveWeights(self, filename = 'final_weights.json'):
+        network = {"scaling": 0.01,
+                    "layer": 
+                   {"weights": [],
+                    "bias": []}
+                    
+        }
+
         for layer in self.layers:
-            with open('weights.csv', 'w', newline='') as file:
-                pass
+            if layer.layertype.lower() != 'output':
+                network['layer']['weights'].append(layer.weights.tolist())
+                network['layer']['bias'].append(layer.bias.tolist())
+
+        with open(filename, "w", encoding="utf-8") as f:
+            json.dump(network, f, indent=2)
+        print('weights',  network['layer']['weights'])
+
             
     def read_dataset(self,dataset):
         data = np.loadtxt(dataset, delimiter=",", skiprows=1)
@@ -262,7 +288,6 @@ if __name__ == "__main__":
     NN.addLayer(1, 'output')
 
 
-    NN.initNetwork()
 
 
     dataset = 'testdata.csv'
@@ -271,6 +296,12 @@ if __name__ == "__main__":
     NN.read_dataset(dataset)
     NN.supervisedTraining(dataset, epochs, scaling=0.01)
     NN.evaluate()
+    NN.saveWeights()
     print('11+11',NN.predict(np.array([[11],[11]])))
     print('50+79',NN.feedForward(np.array([[50],[79]])))
+
+
+    NN.initNetwork('final_weights.json')
+    #NN.initNetwork()
+    print('11+11',NN.predict(np.array([[11],[11]])))
    
