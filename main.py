@@ -1,18 +1,31 @@
 import numpy as np
-with open('testdata.csv') as dataset:
-    #print(dataset.read())
-    rawdata = dataset.read().split('\n')
-    input = []
-    b = []
-    ans = []
-    for line in rawdata:
-        if line:
-            splitline = line.split(',')
-            input.append([splitline[0], splitline[1]])
-            #b.append(splitline[1])
-            ans.append(splitline[2])
-    input = np.array(input)
-    print(input,ans)
-        #print(line)
+from NeuralNetwork import HongAI
+
+
+
+def main():
+    
+        NN = HongAI()
+        NN.addLayer(2, 'input', 'relu')
+        NN.addLayer(4, 'hidden', 'relu')
+        NN.addLayer(5, 'hidden', 'relu')
+        NN.addLayer(1, 'output')
+    
+        NN.initNetwork()
+    
+        dataset = 'testdata.csv'
+        epochs = 1000
+    
+        NN.read_dataset(dataset)
+        NN.supervisedTraining(dataset, epochs, scaling=0.01)
+        NN.evaluate()
+        NN.saveWeights()
+        print('11+11',NN.predict(np.array([[11],[11]])))
+       
+
+
+if __name__ == '__main__':
+    main()
+
 
 

@@ -1,6 +1,6 @@
 import numpy as np
 import time
-import matplotlib as plt
+import matplotlib.pyplot as plt
 import json
 
 class HongAI():
@@ -13,6 +13,14 @@ class HongAI():
         self.input = None
         self.output = None
         self.scaling = 1
+        self.dataset = {'train': {'input': None,
+                                  'ground_truth': None},
+                        'val': {'input': None,
+                                  'ground_truth': None}
+                                  
+                                  }
+        self.training_history = {'train': [],
+                                 'val': []}
 
 
     def addLayer(self, layersize, layertype='Hidden', activation=None):
@@ -40,9 +48,9 @@ class HongAI():
                     print(i)
 
                 self.scaling = pretrained_weights['scaling']
-
-
                 print(self.layers[1].weights)
+
+        # If training from random weights as starting point
         else:
             # Adding random init weights and biases to all layers except last one
             for i in range(len(self.layers)-1):
@@ -55,33 +63,40 @@ class HongAI():
                 self.layers[i].dL_db = np.zeros([self.layers[i+1].size, 1])
 
 
-    def supervisedTraining(self, dataset, epochs, scaling=1):
+    def supervisedTraining(self, training_dataset, val_dataset, epochs, scaling=1):
         batch_size=10
-        batch_idx = np.random.randint(len(self.ground_truth), size=batch_size)
+        NN.read_dataset(training_dataset, val_dataset, scaling)
 
-        if int(scaling) != int(1):
-            self.scaling = scaling
-            self.input = self.input*self.scaling
-            self.ground_truth = self.ground_truth * self.scaling
+        batch_idx = np.random.randint(len(self.dataset['train']['ground_truth']), size=batch_size)
 
         for i in range(epochs):
+            if epochs % 100 == 0:
+                save_history = True
+                self.training_history['train'].append(0)
+
             for idx in batch_idx:
-                eachinput = self.input[idx]
-                ground_truth = self.ground_truth[idx]
+                eachinput = self.dataset['train']['input'][idx]
+                ground_truth = self.dataset['train']['ground_truth'][idx]
 
                 # Feed forward
                 result = self.feedForward(eachinput)
 
+                if save_history:
+                    self.training_history['train'][-1] += np.abs(result-ground_truth)
+
                 # Back propagation
                 self.backwardPropagation(ground_truth)
+
+            if save_history:
+                self.validation()
+                save_history = False
 
             # Update weights
             self.update_weights()
 
-            self.validation(None)
-
             for layer in self.layers:
                 layer.resetGradient()
+
 
     def saveWeights(self, filename = 'final_weights.json'):
         network = {"scaling": 0.01,
@@ -101,27 +116,49 @@ class HongAI():
         print('weights',  network['layer']['weights'])
 
             
-    def read_dataset(self,dataset):
-        data = np.loadtxt(dataset, delimiter=",", skiprows=1)
+    def read_dataset(self,train_dataset, val_dataset, scaling):
+        train_data = np.loadtxt(train_dataset, delimiter=",", skiprows=1)
+        val_data = np.loadtxt(val_dataset, delimiter=",", skiprows=1)
+
         input_size = self.layers[0].size
-        
-        self.input = (data[:, :input_size])[..., np.newaxis]  
-        self.ground_truth = data[:, input_size:] 
 
+        # Train dataset
+        self.dataset['train']['input'] = (train_data[:, :input_size])[..., np.newaxis] * scaling
+        self.dataset['train']['ground_truth'] = train_data[:, input_size:] * scaling
 
-    def validation(self, dataset):
-        ground_truth = np.array([12])
-        eachinput = np.array([[11],[1]])
+        # Val dataset
+        self.dataset['val']['input'] = (val_data[:, :input_size])[..., np.newaxis] * scaling 
+        self.dataset['val']['ground_truth'] = val_data[:, input_size:] * scaling
+ 
 
-        ans = self.feedForward(eachinput)
+    def validation(self):
+        rms = 0
+        for i in range(len(self.dataset['val']['ground_truth'])):
+            ans = self.feedForward(self.dataset['val']['input'][i])
+            error = ans-self.dataset['val']['ground_truth'][i]
+            rms += error*error
+        rms = np.sqrt(rms/float(len(self.dataset['val']['ground_truth']))/(self.scaling*self.scaling))
 
-        self.improvements.append(ans-ground_truth)
+        self.training_history['val'].append(rms)
 
-        print(f"Valifation error: {ans-ground_truth}")
+        print(f"Validation error: {rms}")
         
     def evaluate(self):
         # Display loss over training
-        pass
+        print('RMS Validation', self.training_history['train'])
+
+        train_error = np.array(self.training_history['train']).ravel()  # shape: (13,)
+        val_error = np.array(self.training_history['val']).reshape(-1)
+
+        plt.figure(figsize=(8, 4))
+        plt.plot(train_error, marker="o")
+        plt.plot(val_error, marker="x")
+        plt.title("Validation Error Over Epochs")
+        plt.xlabel("Epoch")
+        plt.ylabel("Error")
+        plt.grid(True)
+        plt.tight_layout()
+        plt.show()
 
     def feedForward(self, x):
         counter = 0
@@ -157,27 +194,20 @@ class HongAI():
 
                 
             else:
-                #print(self.layers[i].layertype.lower())
                 if self.layers[i].activation.lower() == 'relu':
                     # Loss relative output before activation function
                     self.layers[i].dL_dx =  self.layers[i].dL_da * self.derivative_relu(self.layers[i].x.T)
 
                     # Gradient loss relative weights
-                    #self.layers[i-1].dL_dW = self.layers[i].dL_dx.T @ self.layers[i-1].a.T
                     self.layers[i-1].dL_dW += self.layers[i].dL_dx.T @ self.layers[i-1].a.T * self.batchsizefactor
-                    #print('dLdW', self.layers[i-1].dL_dW)
-                    print('dLdW hidden', self.layers[i-1].dL_dW)
-                    print('add',self.layers[i].dL_dx.T @ self.layers[i-1].a.T)
-                    print(f"firstvalue {self.layers[i-1].dL_dW[0,0]}")
 
                     # Gradient loss relative bias
-                    #self.layers[i-1].dL_db = self.layers[i].dL_dx.T
                     self.layers[i-1].dL_db += self.layers[i].dL_dx.T * self.batchsizefactor
 
                     if self.layers[i-1].layertype.lower() == 'input':
-                        #print('input')
                         break
 
+                    # Gradient loss relative previous layer output
                     self.layers[i-1].dL_da = self.layers[i].dL_dx @ self.layers[i-1].weights
  
 
@@ -190,13 +220,6 @@ class HongAI():
     def update_weights(self):
         counter = 3
         for layer in self.layers[:-1]:
-            pass
-            '''
-            print(':________________', counter)
-            print('derivative weights', np.shape(layer.dL_dW))
-            print('weights',np.shape(layer.weights))
-            print('db', np.shape(layer.dL_db))
-            '''
             layer.weights -= self.learning_rate * layer.dL_dW
             layer.bias -= self.learning_rate * layer.dL_db
 
@@ -221,9 +244,7 @@ class Layer():
 
     def resetGradient(self):
         # Reset the gradients for weights and bias
-        #print('size',self.dL_dW.size)
         self.dL_dW = np.zeros([np.size(self.dL_dW,axis=0), np.size(self.dL_dW,axis=1)])
-        #print('hej',self.dL_dW)
         self.dL_db = np.zeros([np.size(self.dL_db,axis=0), np.size(self.dL_db,axis=1)])
 
 
@@ -266,10 +287,6 @@ class OutputLayer():
     def resetGradient(self):
         pass
 
-    def eachBackPropagation(self, input):
-        # Input is the predition minus ground truth
-
-        pass
 
     def eachFeedForward(self, a, x):
         self.a = a
@@ -288,20 +305,17 @@ if __name__ == "__main__":
     NN.addLayer(1, 'output')
 
 
+    NN.initNetwork('final_weights.json')
+    NN.initNetwork()
 
+    train_dataset = 'training_data.csv'
+    val_dataset = 'validation_data.csv'
+    epochs = 5000
 
-    dataset = 'testdata.csv'
-    epochs = 1000
-
-    NN.read_dataset(dataset)
-    NN.supervisedTraining(dataset, epochs, scaling=0.01)
+    
+    NN.supervisedTraining(train_dataset, val_dataset, epochs, scaling=0.01)
     NN.evaluate()
     NN.saveWeights()
     print('11+11',NN.predict(np.array([[11],[11]])))
     print('50+79',NN.feedForward(np.array([[50],[79]])))
-
-
-    NN.initNetwork('final_weights.json')
-    #NN.initNetwork()
-    print('11+11',NN.predict(np.array([[11],[11]])))
    
