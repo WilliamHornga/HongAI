@@ -1,9 +1,17 @@
 import numpy as np
+import time
+import matplotlib as plt
 
 class HongAI():
     def __init__(self):
         self.layers = []
-        self.learning_rate = 0.2
+        self.learning_rate = 0.01
+        self.improvements = []
+        self.batchsize = 4
+        self.batchsizefactor = 1 / self.batchsize
+        self.input = None
+        self.output = None
+        self.scaling = 1
 
 
     def addLayer(self, layersize, layertype='Hidden', activation=None):
@@ -13,7 +21,7 @@ class HongAI():
         elif layertype.lower() == 'hidden':
             self.layers.append(Layer(layer_size=layersize, activation=activation))
 
-        elif layertype == 'Output' or 'output':
+        elif layertype.lower() == 'output':
             self.layers.append(OutputLayer(layer_size=layersize, lossfunction='RMS'))
 
 
@@ -25,156 +33,127 @@ class HongAI():
 
         # Adding random init weights and biases to all layers except last one
         for i in range(len(self.layers)-1):
-            print(self.layers[i].size)
-            
+            # Initialize weights and gradients
             self.layers[i].weights = np.random.rand(self.layers[i+1].size, self.layers[i].size)
-            print('weightsize',np.shape(self.layers[i].weights))
-            #print(self.layers[i].weights)
+            self.layers[i].dL_dW = np.zeros([self.layers[i+1].size, self.layers[i].size])
 
+            # Initialize bias and gradients
             self.layers[i].bias = np.random.rand(self.layers[i+1].size, 1)
-
-    def train(self, dataset):
-
-        with open('testdata.csv') as dataset:
-            #print(dataset.read())
-            rawdata = dataset.read().split('\n')
-            input = []
-            ans = []
-            for line in rawdata:
-                if line:
-                    splitline = line.split(',')
-                    input.append([float(splitline[0]), float(splitline[1])])
-                    #b.append(splitline[1])
-                    ans.append(float(splitline[2]))
-            input = np.array(input)
-            ans = np.array(ans)
+            self.layers[i].dL_db = np.zeros([self.layers[i+1].size, 1])
 
 
-        for i in range(20):#len(ans)):
-            #ground_truth = ans[i]
-            #eachinput = input[i].T
-            #print('groundtruth from dataset', ground_truth)
-            #print('input from dataset', eachinput)
-            ground_truth = np.array([12])
-            eachinput = np.array([[11],[1]])
-            print('truth', ground_truth)
-            print('theinput', eachinput)
-            result = self.feedForward(eachinput)
+    def supervisedTraining(self, dataset, epochs, scaling=1):
+        batch_size=10
+        batch_idx = np.random.randint(len(self.ground_truth), size=batch_size)
 
-            for layer in self.layers:
-                print('x for each layer', layer.a)
+        if int(scaling) != int(1):
+            self.scaling = scaling
+            self.input = self.input*self.scaling
+            self.ground_truth = self.ground_truth * self.scaling
 
-            self.backwardPropagation(ground_truth)
+        for i in range(epochs):
+            for idx in batch_idx:
+                eachinput = self.input[idx]
+                ground_truth = self.ground_truth[idx]
 
+                # Feed forward
+                result = self.feedForward(eachinput)
+
+                # Back propagation
+                self.backwardPropagation(ground_truth)
+
+            # Update weights
             self.update_weights()
 
-            print('result after each backprop', result)
+            self.validation(None)
+
+            for layer in self.layers:
+                layer.resetGradient()
+
+    def saveWeights(self):
+        for layer in self.layers:
+            with open('weights.csv', 'w', newline='') as file:
+                pass
+            
+    def read_dataset(self,dataset):
+        data = np.loadtxt(dataset, delimiter=",", skiprows=1)
+        input_size = self.layers[0].size
+        
+        self.input = (data[:, :input_size])[..., np.newaxis]  
+        self.ground_truth = data[:, input_size:] 
+
+
+    def validation(self, dataset):
+        ground_truth = np.array([12])
+        eachinput = np.array([[11],[1]])
+
+        ans = self.feedForward(eachinput)
+
+        self.improvements.append(ans-ground_truth)
+
+        print(f"Valifation error: {ans-ground_truth}")
+        
+    def evaluate(self):
+        # Display loss over training
+        pass
 
     def feedForward(self, x):
         counter = 0
         a = x
         for layer in self.layers:
-            print('layer', counter)
-            print('____________________________')
-            #print('each x in feedforward', x)
-            #print('each weight', layer.weights)
-            #print('each bias', layer.bias)
-            print(layer)
-            a, x = layer.eachFeedForward(a, x)
 
-            print('new a',a)
+            a, x = layer.eachFeedForward(a, x)
             counter += 1
             
-
         return x
 
-    def backwardPropagation(self, ground_truth):
-        print('layers backprop', self.layers)
+    def predict(self, input):
+        input = input*self.scaling
+        output = self.feedForward(input)/self.scaling
+        return output
 
+
+    def backwardPropagation(self, ground_truth):
+        
         for i in range(len(self.layers) - 1, -1, -1):
-            print('Layer', i)
-            print('_________________________________')
             if self.layers[i].layertype.lower() == 'output':
-                print(self.layers[i].layertype.lower())
-                print('last a output', self.layers[i].a)
+                # Gradient loss relative output
                 self.layers[i].dL_dx = self.layers[i].a - ground_truth
 
-                #print('last a - 1', self.layers[i-1].a)
+                # Gradient loss relative weights
+                self.layers[i-1].dL_dW += self.layers[i].dL_dx @ self.layers[i-1].a.T * self.batchsizefactor
+    
+                # Gradient loss relative bias
+                self.layers[i-1].dL_db += self.layers[i].dL_dx * self.batchsizefactor
 
-                print('dL_dx shape output', np.shape(self.layers[i].dL_dx))
-                print('a from last hdden layer', np.shape(self.layers[i-1].a.T))
-
-                # added @
-                self.layers[i-1].dL_dW = self.layers[i].dL_dx @ self.layers[i-1].a.T
-                print('dLdW output', np.shape(self.layers[i-1].dL_dW))
-
-
-                #print(' dL_dx',np.shape(self.layers[i].dL_dx))
-                #print(np.shape(self.layers[i-1].a))
-
-
-                #print(self.layers[i-1].dL_dW)
-                self.layers[i-1].dL_db = self.layers[i].dL_dx
-
-                #print('dldb',self.layers[i-1].dL_db)
-
-                #Added multiplcation with weights
-                print('weights in second last layer', np.shape(self.layers[i-1].weights))
+                # Gradient loss relative previous layer output
                 self.layers[i-1].dL_da = self.layers[i].dL_dx @ self.layers[i-1].weights
-
-                print('first dlda',np.shape(self.layers[i-1].dL_da))
 
                 
             else:
-                print(self.layers[i].layertype.lower())
+                #print(self.layers[i].layertype.lower())
                 if self.layers[i].activation.lower() == 'relu':
+                    # Loss relative output before activation function
+                    self.layers[i].dL_dx =  self.layers[i].dL_da * self.derivative_relu(self.layers[i].x.T)
 
-
-                    # Gradient Loss relative x
-                    print('______Gradient Loss Relative X______')
-                    print('dLda shape', np.shape(self.layers[i].dL_da))
-                    print('drelu_dx', np.shape(self.derivative_relu(self.layers[i].a)))
-                    print('dLda ', self.layers[i].dL_da)
-                    print('drelu_dx', self.derivative_relu(self.layers[i].a.T))
-                    self.layers[i].dL_dx =  self.layers[i].dL_da * self.derivative_relu(self.layers[i].a.T)
-
-                    print('dL/dx', self.layers[i].dL_dx)
-
-                    # Gradient loss relative weight
-                    print('______Gradient Loss Relative Weight______')
-                    print('dLdx shape', np.shape(self.layers[i].dL_dx))
-                    print('a_n-1', np.shape(self.layers[i-1].a))
-
-                    self.layers[i-1].dL_dW = self.layers[i].dL_dx.T @ self.layers[i-1].a.T
-                    #self.layers[i-1].dL_dW = self.layers[i].T @ self.layers[i-1].a.T
-                    print('dLdW hidden', np.shape(self.layers[i-1].dL_dW))
+                    # Gradient loss relative weights
+                    #self.layers[i-1].dL_dW = self.layers[i].dL_dx.T @ self.layers[i-1].a.T
+                    self.layers[i-1].dL_dW += self.layers[i].dL_dx.T @ self.layers[i-1].a.T * self.batchsizefactor
+                    #print('dLdW', self.layers[i-1].dL_dW)
+                    print('dLdW hidden', self.layers[i-1].dL_dW)
+                    print('add',self.layers[i].dL_dx.T @ self.layers[i-1].a.T)
+                    print(f"firstvalue {self.layers[i-1].dL_dW[0,0]}")
 
                     # Gradient loss relative bias
-                    print('______Gradient Loss Relative Weight______')
-                    print('dLdx shape', np.shape(self.layers[i].dL_dx.T))
-                    self.layers[i-1].dL_db = self.layers[i].dL_dx.T
+                    #self.layers[i-1].dL_db = self.layers[i].dL_dx.T
+                    self.layers[i-1].dL_db += self.layers[i].dL_dx.T * self.batchsizefactor
 
                     if self.layers[i-1].layertype.lower() == 'input':
-                        print('input')
+                        #print('input')
                         break
 
-                    print('______Gradient Loss Relative previous a______')
-                    print('dLda shape', np.shape(self.layers[i-1].weights.T))
-                    print('derivative relu ', np.shape(self.layers[i-1].weights.T))
                     self.layers[i-1].dL_da = self.layers[i].dL_dx @ self.layers[i-1].weights
-                    print('next dlda', self.layers[i-1].dL_da)
-
-                #print('dLdx', np.shape(self.layers[i].dL_dx))
-                #print('dLda', np.shape(self.layers[i].dL_da))
-                #print('dLdW', np.shape(self.layers[i].dL_dW))
-
-            #if self.layers[i].dL_dW:
-            #    
  
-
-           
-            #self.layers[i-1].dL_dW = 0
-            #layer.eachBackPropagation(input)
 
     def derivative_relu(self,input):
         output = np.maximum(input, 0)
@@ -214,6 +193,13 @@ class Layer():
         self.dL_dW = None
         self.dL_db = None
 
+    def resetGradient(self):
+        # Reset the gradients for weights and bias
+        #print('size',self.dL_dW.size)
+        self.dL_dW = np.zeros([np.size(self.dL_dW,axis=0), np.size(self.dL_dW,axis=1)])
+        #print('hej',self.dL_dW)
+        self.dL_db = np.zeros([np.size(self.dL_db,axis=0), np.size(self.dL_db,axis=1)])
+
 
     def eachFeedForward(self, a, x):
         self.a = a
@@ -251,6 +237,9 @@ class OutputLayer():
         self.a = None
         self.x = None
 
+    def resetGradient(self):
+        pass
+
     def eachBackPropagation(self, input):
         # Input is the predition minus ground truth
 
@@ -274,24 +263,14 @@ if __name__ == "__main__":
 
 
     NN.initNetwork()
-    #input = np.array([[11],[1]])
-    
-    #output = NN.feedForward(input)
 
 
-    NN.train(None)
+    dataset = 'testdata.csv'
+    epochs = 1000
 
-    '''
-    
-
-    #print(input)
-    #print(input.T)
-    
-
-    output = np.maximum(input, 0)
-    print(output)
-    output = np.where(output > 0, 1, 0)
-    print(output)
-    '''
-    #NN.feedForward(input)
-    #print(NN.layers)
+    NN.read_dataset(dataset)
+    NN.supervisedTraining(dataset, epochs, scaling=0.01)
+    NN.evaluate()
+    print('11+11',NN.predict(np.array([[11],[11]])))
+    print('50+79',NN.feedForward(np.array([[50],[79]])))
+   
